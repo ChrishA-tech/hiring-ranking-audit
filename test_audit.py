@@ -21,3 +21,17 @@ class AuditTests(unittest.TestCase):
         for row in data['ranking'].values():
             self.assertAlmostEqual(row['slots'], row['attendees_selected'] + row['no_shows_selected'])
             self.assertAlmostEqual(row['precision'], row['attendees_selected'] / row['slots'])
+
+    def test_tie_selection_at_full_capacity_and_summary_reconciles(self):
+        from audit import summarize
+
+        observed = equal_tie_selection(np.array([.9, .1, .1]), 3)
+        np.testing.assert_allclose(observed, [1, 1, 1])
+        summary = summarize([("2026-01-01", 10, 3, 6, 2.5),
+                             ("2026-01-02", 5, 2, 3, 1.0)])
+        self.assertEqual(summary["rows"], 15)
+        self.assertEqual(summary["slots"], 5)
+        self.assertAlmostEqual(summary["precision"], 3.5 / 5)
+        self.assertAlmostEqual(summary["recall"], 3.5 / 9)
+        self.assertAlmostEqual(summary["no_shows_selected"], 1.5)
+        self.assertAlmostEqual(summary["attendees_outside_cutoff"], 5.5)

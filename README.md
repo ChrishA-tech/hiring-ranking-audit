@@ -38,3 +38,85 @@ python -m unittest test_audit.py
 ```
 
 The script downloads the public ZIP if needed, or accepts a local copy with `--data /path/to/interview.zip`. It emits aggregate [results.json](results.json), including the source checksum and sensitivity by cutoff. Raw records and candidate-level rankings are excluded from this repository.
+
+## Data source and retrieval
+
+The data are historical, not live. The source is the public Kaggle dataset
+[The Interview Attendance Problem](https://www.kaggle.com/datasets/vishnusraghavan/the-interview-attendance-problem),
+described as interview records collected in the Indian recruitment industry.
+`audit.py` downloads the ZIP from the Kaggle API endpoint in the `URL`
+constant (30 second timeout) only when the local file is missing, or reads a
+local copy supplied with `--data`. It opens `Interview.xlsx` and reads only
+the date, candidate identifier, observed attendance, interview type and three
+logistics fields. The committed `results.json` records the SHA-256 checksum
+of the source ZIP that produced it
+(`845e1ab6ba1aa142e436a696f657bf9127ce9011844628bffcb6fb77b8d77647`), the
+raw, excluded, training and holdout row counts, and the training period
+(18 March 2014 to 13 June 2016) and holdout period (20 August 2016 to
+12 April 2017). The retrieval date of that ZIP is not recorded in
+`results.json`, so it is not stated here. Raw records and candidate-level
+rankings are not committed; the ZIP is gitignored.
+
+## Error handling
+
+- Rows missing a usable date, attendance label or candidate identifier are
+  excluded and counted (56 of 1,234), rather than imputed.
+- Duplicate candidate identifiers raise an error, because the temporal split
+  would leak the same candidate across periods without a grouped split.
+- Training and holdout periods must each contain both attended and missed
+  interviews, or the run stops instead of fitting a degenerate model.
+- Blank or ambiguous logistics answers become an explicit `Unknown` category,
+  and the one-hot encoder ignores categories unseen in training.
+- Tied scores at the daily cutoff are given fractional selection weights, so
+  the reported hits are the exact expectation under uniform tie-breaking
+  rather than the result of an arbitrary sort order.
+- Download, ZIP and spreadsheet errors propagate with no retry. Output is
+  written with `allow_nan=False`, so a non-finite metric fails the write
+  instead of producing invalid JSON.
+
+## Error analysis and limitations
+
+- At the 30% daily cutoff the logistics model selected an expected 48.8
+  attendees in 67 slots (72.8% precision, 34.6% recall, ROC AUC 0.624, Brier
+  score 0.215), against 44.2 expected attendees for uniform selection. About
+  18 selected candidates were expected to miss, and about 92 of the 141
+  attendees fell below the cutoff, which reflects the small selection budget
+  as well as ranking error.
+- Calibration gaps are visible in the slices: walk-ins attended 64.9% of the
+  time against a 55.9% mean prediction, and records with all three logistics
+  answers unknown attended 42.5% against 36.7% predicted.
+- The holdout has only seven interview dates, so the paired date-bootstrap
+  interval for the precision gain (+1.8 to +15.8 percentage points) is a
+  descriptive uncertainty estimate with limited external validity. On
+  4 December 2016 the model tied uniform selection, and the format-only model
+  tied uniform selection on every date despite a pooled AUC above 0.5.
+- The workbook does not timestamp the logistics fields, so it cannot prove
+  each field was known before the interview. A prospective test would need to
+  confirm availability at scoring time.
+- Excluding gender, marital status, location and identifiers from the features
+  does not establish fairness, and missing logistics answers may reflect
+  recruiter contact quality rather than candidate behaviour.
+- The outcome is interview attendance among candidates already invited. It is
+  not a hire decision, job performance or suitability, and the historical
+  holdout does not establish generalisation to other employers or countries.
+  This ranking should not be used to screen applicants.
+
+## Run and test
+
+```sh
+python -m pip install -r requirements.txt
+python audit.py
+python -m pytest -q
+```
+
+`python audit.py` retrieves the historical ZIP as described above, or use
+`python audit.py --data /path/to/interview.zip` for a local copy. The tests
+cover fractional tie handling and reconciliation of the committed
+`results.json` (row counts, slots, precision). They do not re-download the
+dataset. Continuous integration installs `requirements.txt` and runs the same
+tests plus a compile check.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The licence covers this code; the Kaggle dataset
+remains under its own terms.
